@@ -72,7 +72,7 @@ powershell -File reset_and_upload.ps1            # прошить FPGA и зал
 ## Симуляция
 
 - `sim/run_ddr3_fast.ps1` — арбитр, кэш и DMA на поведенческой модели MIG (`sim/mig_ui_model.v`), несколько случайных сидов
-- `sim/run_core_sim.ps1` — тот же тест ядра в симуляции (`firmware_c/core_test.c`) для BRAM с тактом ожидания и без
+- `sim/run_core_sim.ps1` — тот же тест ядра в симуляции (`firmware_c/core_test.c`) для BRAM с тактом ожидания и без (скрипт готов, но ещё не прогонялся — ядро проверено на плате)
 - `sim/run_ddr3_sim.ps1` — с настоящим MIG и моделью DDR3 Micron (сейчас зависает на калибровке, не доведено)
 
 `src/picorv32.v` и `src/simpleuart.v` — из [YosysHQ/picorv32](https://github.com/YosysHQ/picorv32) (ISC).
