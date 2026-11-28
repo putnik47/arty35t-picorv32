@@ -1,0 +1,40 @@
+# --- Vivado: проект и всё сгенерированное пересоздаётся create_project.tcl ---
+*_project/
+project_*/
+*.cache/
+*.hw/
+*.ip_user_files/
+*.runs/
+*.sim/
+*.gen/
+.Xil/
+*.jou
+*.log
+*.str
+*.pb
+*.wdb
+*.rpt
+*.bit
+*.dcp
+
+# --- симуляция xsim ---
+xsim.dir/
+xsim_*/
+*.wcfg.bak
+webtalk*
+
+# --- прошивка: собирается build_*.ps1 ---
+*.elf
+*.bin
+*.o
+app_bytes.hex
+app_len.hex
+app_disasm*.txt
+
+# --- прочее ---
+_backup_*/
+m*_stdout.txt
+m*_stderr.txt
+
+# файл Xilinx из установки Vivado ($XILINX_VIVADO/data/verilog/src/glbl.v)
+sim/glbl.v
