@@ -44,6 +44,19 @@ SoC на **Arty A7-35T**: ядро PicoRV32 (RV32IM), 32 КБ BRAM, UART, GPIO, 
 
 Адресация MIG — `ROW_BANK_COLUMN`: с `BANK_ROW_COLUMN` одновременная работа CPU и DMA замедляла DMA на 32 %, стало 11 %.
 
+## CPU: кэш и быстрое ядро (такты CPU на слово, с накладными расходами цикла)
+
+| Тест | без кэша | + кэш 4 КБ | + FAST_MUL/DIV/BARREL, BRAM без ожидания |
+|---|---|---|---|
+| цикл по BRAM | 40 | 40 | 27 |
+| 16 КБ из DDR3 подряд | 108 | 81 | 59 |
+| 2 КБ из DDR3, попадания в кэш | 108 | 72 | 50 |
+| каждое чтение — промах | 78 | 78 | 66 |
+| запись в DDR3 | 30 | 23 | 18 |
+| операций CPU за время DMA CHECK 1 МБ | 737 | 1026 | 1477 |
+
+Ядро проверено на плате `firmware_c/core_test.c`: аппаратные `mul/mulh*/div*/rem*` и сдвиги против программных эталонов (включая деление на 0 и `INT_MIN/-1`), байт/полуслово со знаковым расширением.
+
 ## Сборка и запуск
 
 ```
@@ -59,7 +72,7 @@ powershell -File reset_and_upload.ps1            # прошить FPGA и зал
 ## Симуляция
 
 - `sim/run_ddr3_fast.ps1` — арбитр, кэш и DMA на поведенческой модели MIG (`sim/mig_ui_model.v`), несколько случайных сидов
-- `sim/run_core_sim.ps1` — самопроверяющий тест ядра (`firmware_c/core_test.c`) для BRAM с тактом ожидания и без
+- `sim/run_core_sim.ps1` — тот же тест ядра в симуляции (`firmware_c/core_test.c`) для BRAM с тактом ожидания и без
 - `sim/run_ddr3_sim.ps1` — с настоящим MIG и моделью DDR3 Micron (сейчас зависает на калибровке, не доведено)
 
 `src/picorv32.v` и `src/simpleuart.v` — из [YosysHQ/picorv32](https://github.com/YosysHQ/picorv32) (ISC).
