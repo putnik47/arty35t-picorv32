@@ -3,6 +3,9 @@
 
 #include <stdint.h>
 
+/* счётчик тактов для бенчмарков: rdcycle (csrrs a0, cycle, x0) */
+#define RDCYCLE_WORD ".word 0xc0002573"
+
 #define GPIO       (*(volatile uint32_t *)0x02000000)
 #define UART_DIV   (*(volatile uint32_t *)0x02000004)
 #define UART_DAT   (*(volatile uint32_t *)0x02000008)
