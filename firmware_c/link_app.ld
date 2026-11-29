@@ -20,8 +20,8 @@ SECTIONS
     .rodata : { *(.rodata*) } > RAM
     .data   : { *(.data*) } > RAM
 
-    .bss (NOLOAD) : {
-        _bss_start = .;
+    .bss (NOLOAD) : ALIGN(4) {
+        _bss_start = .;          /* выровнено: crt0 обнуляет словами (sw) */
         *(.bss*)
         *(COMMON)
         _bss_end = .;
