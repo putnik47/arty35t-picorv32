@@ -1,78 +1,80 @@
 # arty35t-picorv32
 
-SoC на **Arty A7-35T**: ядро PicoRV32 (RV32IM), 32 КБ BRAM, UART, GPIO, Ethernet MII и DDR3 256 МБ через MIG — с собственным многоканальным арбитром DDR3, генератором трафика (DMA) и кэшем CPU. Идеи арбитра взяты из [HSSDRC](https://opencores.org/projects/hssdrc) и перенесены на уровень выше MIG.
+**English** | [Русский](README.ru.md)
 
-## Схема
+A SoC on the **Arty A7-35T**: PicoRV32 core (RV32IM), 32 KB BRAM, UART, GPIO, MII Ethernet and 256 MB DDR3 via MIG — with a custom multi-port DDR3 arbiter, a traffic generator (DMA) and a CPU cache. The arbiter's ideas come from [HSSDRC](https://opencores.org/projects/hssdrc), moved one level up, above MIG.
+
+## Block diagram
 
 ```
- CLK100MHZ (100 МГц)                     │ ui_clk (83,33 МГц, от MIG)
-                                         │
- PicoRV32 ──┬─ BRAM 32 КБ (0 тактов ожид.)│
+ CLK100MHZ (100 MHz)                      │ ui_clk (83.33 MHz, from MIG)
+                                          │
+ PicoRV32 ──┬─ BRAM 32 KB (0 wait states) │
   RV32IM    ├─ GPIO / UART / Ethernet     │
-            ├─ ddr3_adapter + кэш 4 КБ ───┼─► порт 0 ┐
-            └─ ddr3_dma (регистры) ───────┼─► порт 1 ┴► ddr3_arbiter ─► MIG ─► DDR3L
-                                    toggle-CDC         round-robin,
-                                                       32 чтения в полёте
+            ├─ ddr3_adapter + 4 KB cache ─┼─► port 0 ┐
+            └─ ddr3_dma (registers) ──────┼─► port 1 ┴► ddr3_arbiter ─► MIG ─► DDR3L
+                                    toggle CDC         round-robin,
+                                                       32 reads in flight
 ```
 
-## Карта адресов
+## Memory map
 
-| Адрес | Что |
+| Address | What |
 |---|---|
-| `0x0000_0000` | BRAM 32 КБ: `0x0000` загрузчик, `0x0100–0x77FF` программа, `0x7800–0x7FFF` стек |
-| `0x0200_0000` | GPIO → светодиоды |
-| `0x0200_0004/08` | UART: делитель / данные (115200) |
-| `0x0210_0000` | Ethernet: буферы TX/RX и управление |
-| `0x0300_0000` | DMA DDR3: `CTRL ADDR LEN SEED MAXOUT ERRORS CYCLES FIRST`, `0x20/0x24` — попадания/промахи кэша CPU |
-| `0x1000_0000` | DDR3, окно 256 МБ |
+| `0x0000_0000` | BRAM 32 KB: `0x0000` boot loader, `0x0100–0x77FF` program, `0x7800–0x7FFF` stack |
+| `0x0200_0000` | GPIO → LEDs |
+| `0x0200_0004/08` | UART: divider / data (115200) |
+| `0x0210_0000` | Ethernet: TX/RX buffers and control |
+| `0x0300_0000` | DDR3 DMA: `CTRL ADDR LEN SEED MAXOUT ERRORS CYCLES FIRST`, `0x20/0x24` — CPU cache hits/misses |
+| `0x1000_0000` | DDR3, 256 MB window |
 
-## Ключевые модули
+## Key modules
 
-- `src/ddr3_arbiter.v` — N портов перед MIG: round-robin, до 32 чтений «в полёте», tag-FIFO возвращает ответ нужному порту (аналог `chid` у HSSDRC); пакет 128 бит → `app_addr = {0, line, 000}`
-- `src/ddr3_adapter.v` — мост CPU → порт 0 с кэшем 4 КБ (direct-mapped, write-through, отложенная запись)
-- `src/ddr3_dma.v` — аппаратный генератор трафика FILL/CHECK с паттерном, уникальным для каждого адреса; сбрасывает кэш CPU по окончании
-- `src/soc_ram.v` — BRAM без такта ожидания через look-ahead интерфейс PicoRV32
+- `src/ddr3_arbiter.v` — N ports in front of MIG: round-robin, up to 32 reads in flight, a tag FIFO routes each response back to its port (like `chid` in HSSDRC); 128-bit packet → `app_addr = {0, line, 000}`
+- `src/ddr3_adapter.v` — CPU → port 0 bridge with a 4 KB cache (direct-mapped, write-through, posted write)
+- `src/ddr3_dma.v` — hardware FILL/CHECK traffic generator with a pattern unique to every address; flushes the CPU cache when done
+- `src/soc_ram.v` — zero-wait-state BRAM using PicoRV32's look-ahead interface
 
-## Замеры на плате (1 МБ, DDR3-667 ×16, пик 1333 МБ/с)
+## Board measurements (1 MB, DDR3-667 ×16, 1333 MB/s peak)
 
-| | МБ/с |
+| | MB/s |
 |---|---|
-| чтение, 1 запрос в полёте (как простой адаптер) | 52 |
-| чтение, 32 в полёте | 1280 (96 % пика) |
-| запись | 1189 |
-| чтение DMA при одновременной работе CPU | 1152 |
+| read, 1 request in flight (like a simple adapter) | 52 |
+| read, 32 in flight | 1280 (96 % of peak) |
+| write | 1189 |
+| DMA read while the CPU is also running | 1152 |
 
-Адресация MIG — `ROW_BANK_COLUMN`: с `BANK_ROW_COLUMN` одновременная работа CPU и DMA замедляла DMA на 32 %, стало 11 %.
+MIG addressing is `ROW_BANK_COLUMN`: with `BANK_ROW_COLUMN`, concurrent CPU and DMA traffic slowed DMA down by 32 %; now it is 11 %.
 
-## CPU: кэш и быстрое ядро (такты CPU на слово, с накладными расходами цикла)
+## CPU: cache and fast core (CPU cycles per word, including loop overhead)
 
-| Тест | без кэша | + кэш 4 КБ | + FAST_MUL/DIV/BARREL, BRAM без ожидания |
+| Test | no cache | + 4 KB cache | + FAST_MUL/DIV/BARREL, zero-wait BRAM |
 |---|---|---|---|
-| цикл по BRAM | 40 | 40 | 27 |
-| 16 КБ из DDR3 подряд | 108 | 81 | 59 |
-| 2 КБ из DDR3, попадания в кэш | 108 | 72 | 50 |
-| каждое чтение — промах | 78 | 78 | 66 |
-| запись в DDR3 | 30 | 23 | 18 |
-| операций CPU за время DMA CHECK 1 МБ | 737 | 1026 | 1477 |
+| loop over BRAM | 40 | 40 | 27 |
+| 16 KB sequential from DDR3 | 108 | 81 | 59 |
+| 2 KB from DDR3, cache hits | 108 | 72 | 50 |
+| every read a miss | 78 | 78 | 66 |
+| write to DDR3 | 30 | 23 | 18 |
+| CPU operations during a 1 MB DMA CHECK | 737 | 1026 | 1477 |
 
-Ядро проверено на плате `firmware_c/core_test.c`: аппаратные `mul/mulh*/div*/rem*` и сдвиги против программных эталонов (включая деление на 0 и `INT_MIN/-1`), байт/полуслово со знаковым расширением.
+The core was checked on the board with `firmware_c/core_test.c`: hardware `mul/mulh*/div*/rem*` and shifts against software reference implementations (including division by 0 and `INT_MIN/-1`), sign-extended byte/halfword loads.
 
-## Сборка и запуск
+## Build and run
 
 ```
-vivado -mode batch -source create_project.tcl    # проект + генерация MIG
-powershell -File build_boot.ps1                  # загрузчик -> firmware/firmware.hex
+vivado -mode batch -source create_project.tcl    # project + MIG generation
+powershell -File build_boot.ps1                  # boot loader -> firmware/firmware.hex
 vivado -mode batch -source build_bitstream.tcl
 powershell -File build_firmware.ps1 -Src firmware_c/ddr3_bench.c
-powershell -File reset_and_upload.ps1            # прошить FPGA и залить программу по UART
+powershell -File reset_and_upload.ps1            # program the FPGA and upload the program over UART
 ```
 
-Тулчейн: clang (`--target=riscv32-unknown-elf -march=rv32im`) + `riscv32-unknown-elf-ld`.
+Toolchain: clang (`--target=riscv32-unknown-elf -march=rv32im`) + `riscv32-unknown-elf-ld`.
 
-## Симуляция
+## Simulation
 
-- `sim/run_ddr3_fast.ps1` — арбитр, кэш и DMA на поведенческой модели MIG (`sim/mig_ui_model.v`), несколько случайных сидов
-- `sim/run_core_sim.ps1` — тот же тест ядра в симуляции (`firmware_c/core_test.c`) для BRAM с тактом ожидания и без (скрипт готов, но ещё не прогонялся — ядро проверено на плате)
-- `sim/run_ddr3_sim.ps1` — с настоящим MIG и моделью DDR3 Micron (сейчас зависает на калибровке, не доведено)
+- `sim/run_ddr3_fast.ps1` — arbiter, cache and DMA on a behavioural MIG model (`sim/mig_ui_model.v`), several random seeds
+- `sim/run_core_sim.ps1` — the same core test in simulation (`firmware_c/core_test.c`), for BRAM with and without a wait state (the script is ready but has not been run yet — the core was verified on the board)
+- `sim/run_ddr3_sim.ps1` — with the real MIG and the Micron DDR3 model (currently hangs in calibration, not finished)
 
-`src/picorv32.v` и `src/simpleuart.v` — из [YosysHQ/picorv32](https://github.com/YosysHQ/picorv32) (ISC).
+`src/picorv32.v` and `src/simpleuart.v` are from [YosysHQ/picorv32](https://github.com/YosysHQ/picorv32) (ISC).
